@@ -23,6 +23,7 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
     "python-multipart>=0.0.9",
+    "graphifyy>=0.9.0",
 ]
 
 [project.optional-dependencies]

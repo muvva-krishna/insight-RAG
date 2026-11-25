@@ -10,8 +10,10 @@ All backends share one interface: ``generate(system, user) -> str``.
 """
 from __future__ import annotations
 
+import json
 import re
-from typing import Protocol
+from collections.abc import Callable
+from typing import Any, Protocol
 
 from rag.config import Settings, get_settings
 from rag.text_utils import content_token_set as _tokens
@@ -99,7 +101,6 @@ class OpenAILLM:
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            temperature=0.0,
         )
         return (resp.choices[0].message.content or "").strip()
 
@@ -113,3 +114,45 @@ def get_llm(settings: Settings | None = None) -> LLM:
             raise RuntimeError("LLM_BACKEND=openai but OPENAI_API_KEY is not set")
         return OpenAILLM(settings.openai_model, settings.openai_api_key)
     return StubLLM()
+
+
+def _extract_json_block(raw: str) -> Any:
+    text = raw.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 2 and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        start_obj = text.find("{")
+        end_obj = text.rfind("}")
+        if start_obj != -1 and end_obj > start_obj:
+            return json.loads(text[start_obj : end_obj + 1])
+        start_arr = text.find("[")
+        end_arr = text.rfind("]")
+        if start_arr != -1 and end_arr > start_arr:
+            return json.loads(text[start_arr : end_arr + 1])
+        raise
+
+
+def generate_json(
+    llm: LLM | None,
+    system: str,
+    user: str,
+    fallback_fn: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    """Call an LLM expecting JSON output, falling back deterministically for StubLLM or errors."""
+    if llm is None or isinstance(llm, StubLLM):
+        return fallback_fn()
+    try:
+        raw = llm.generate(system, user)
+        parsed = _extract_json_block(raw)
+        if isinstance(parsed, dict):
+            return parsed
+    except Exception:
+        pass
+    return fallback_fn()

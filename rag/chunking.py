@@ -15,7 +15,26 @@ from rag.types import Chunk
 _PARA_SPLIT = re.compile(r"\n\s*\n")
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+")
 
+_MD_TITLE = re.compile(r"^\s*#\s+(.+?)\s*$", re.MULTILINE)
+_MD_SOURCE = re.compile(r"^\s*[-*]\s*\*\*Source:\*\*\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+_MD_PUBLISHED = re.compile(r"^\s*[-*]\s*\*\*Published:\*\*\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+_MD_URL = re.compile(r"^\s*[-*]\s*\*\*URL:\*\*\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+
 SUPPORTED_SUFFIXES = {".pdf", ".md", ".markdown", ".txt"}
+
+
+def extract_markdown_metadata(text: str) -> dict[str, str]:
+    """Extract optional article metadata (title, publication, published, url) from markdown."""
+    meta: dict[str, str] = {}
+    if m := _MD_TITLE.search(text):
+        meta["title"] = m.group(1).strip()
+    if m := _MD_SOURCE.search(text):
+        meta["publication"] = m.group(1).strip()
+    if m := _MD_PUBLISHED.search(text):
+        meta["published"] = m.group(1).strip()
+    if m := _MD_URL.search(text):
+        meta["url"] = m.group(1).strip()
+    return meta
 
 
 def load_text(path: str | Path) -> str:
@@ -48,6 +67,7 @@ def _split_units(text: str) -> list[str]:
 def chunk_text(
     text: str, source: str, chunk_size: int = 800, overlap: int = 120
 ) -> list[Chunk]:
+    doc_meta = extract_markdown_metadata(text)
     units = _split_units(text)
     chunks: list[Chunk] = []
     buf: list[str] = []
@@ -66,6 +86,7 @@ def chunk_text(
                     text=body,
                     source=source,
                     chunk_index=idx,
+                    metadata=dict(doc_meta),
                 )
             )
             idx += 1

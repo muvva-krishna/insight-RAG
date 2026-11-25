@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     # Providers
     ollama_base_url: str = "http://localhost:11434"
     openai_api_key: str | None = None
-    openai_model: str = "gpt-4o-mini"
+    openai_model: str = "gpt-6-luna"
 
     # Vector store: "memory" (numpy, no deps — used by CI) | "chroma" (persistent)
     vector_store: Literal["memory", "chroma"] = "memory"
@@ -44,7 +44,17 @@ class Settings(BaseSettings):
     rerank_top_n: int = 5
     hybrid_alpha: float = 0.5
     min_rerank_score: float = 0.0
-    max_context_chars: int = 8000
+    max_context_chars: int = 14000
+
+    # Agentic / GraphRAG knobs
+    default_strategy: Literal["auto", "hybrid", "graph", "hyde_hybrid", "agentic_crag"] = "auto"
+    graph_path: str = ".chroma/knowledge_graph.json"
+    graph_max_hops: int = 2
+    graph_top_k_entities: int = 6
+    enable_llm_graph: bool = True
+    crag_confidence_threshold: float = 0.30
+    crag_max_iterations: int = 2
+    sample_docs_path: str = "data/sample_docs"
 
     # Embedding dimensionality for the deterministic "hash" backend
     hash_embedding_dim: int = 256

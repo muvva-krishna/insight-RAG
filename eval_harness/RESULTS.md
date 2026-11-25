@@ -6,9 +6,9 @@ _Backends: embedding=`hash`, rerank=`lexical`, llm=`stub`, store=`memory`. Corpu
 
 | Configuration | Recall@3 | Recall@5 | MRR | Context Precision@5 |
 |---|---|---|---|---|
-| BM25 only | 0.917 | 0.917 | 0.924 | 0.183 |
-| Dense only | 0.917 | 0.917 | 0.814 | 0.183 |
-| Hybrid (BM25+dense) | 0.917 | 0.917 | 0.925 | 0.183 |
+| BM25 only | 0.917 | 0.917 | 0.926 | 0.183 |
+| Dense only | 0.917 | 0.917 | 0.816 | 0.183 |
+| Hybrid (BM25+dense) | 0.917 | 0.917 | 0.927 | 0.183 |
 | Hybrid + reranker | 0.917 | 0.917 | 0.917 | 0.183 |
 
 ## Answer quality (RAGAS-style) & cost
@@ -18,9 +18,9 @@ _Backends: embedding=`hash`, rerank=`lexical`, llm=`stub`, store=`memory`. Corpu
 | Faithfulness | 0.895 |
 | Answer relevancy | 0.212 |
 | Answer correctness (token F1) | 0.415 |
-| Avg latency / query | 1.8 ms |
+| Avg latency / query | 1.6 ms |
 | Prompt tokens before rerank (~) | 933 |
-| Prompt tokens after rerank (~) | 389 |
+| Prompt tokens after rerank (~) | 390 |
 | Context/token reduction from rerank | 58% |
 
 ## Guardrails

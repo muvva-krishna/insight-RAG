@@ -12,13 +12,14 @@ from __future__ import annotations
 import json
 import time
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from eval_harness import metrics as M
 from guardrails import check_injection, redact_pii
 from rag.config import Settings, get_settings
 from rag.generate import generate_answer
+from rag.graph import KnowledgeGraph
 from rag.ingest import ingest_texts
 from rag.providers.llm import get_llm
 from rag.providers.rerank import get_reranker
@@ -147,6 +148,92 @@ def run_guardrails() -> dict[str, dict]:
     return {
         "injection": injection,
         "pii_redaction": {"accuracy": correct / len(pii_samples), "n": len(pii_samples)},
+    }
+
+
+def run_graph_vs_hybrid_ablation(settings: Settings) -> list[RetrievalRow]:
+    """Compare Hybrid + Reranker vs. GraphRAG (2-hop KG) on multi-hop queries."""
+    mh_path = DATA / "multi_hop_corpus.json"
+    if not mh_path.exists():
+        return []
+    obj = json.loads(mh_path.read_text(encoding="utf-8"))
+    questions = obj.get("questions", [])
+    if not questions:
+        return []
+
+    docs = obj.get("documents", [])
+    store = get_store(settings)
+    if docs:
+        ingest_texts(
+            [d["text"] for d in docs],
+            [d["id"] for d in docs],
+            store=store,
+            settings=settings,
+        )
+    else:
+        sample_dir = Path(settings.sample_docs_path)
+        if sample_dir.exists():
+            from rag.ingest import ingest_path
+
+            ingest_path(sample_dir, store=store, settings=settings)
+
+    if store.count() == 0:
+        return []
+
+    reranker = get_reranker(settings)
+    retriever = HybridRetriever(store, settings)
+    graph = KnowledgeGraph(settings)
+    graph.ingest_chunks(store.all_chunks(), use_llm=False)
+
+    rows: list[RetrievalRow] = []
+    for mode in ("Hybrid + reranker (multi-hop)", "GraphRAG (2-hop KG)"):
+        r3 = r5 = mrr = cp5 = 0.0
+        for q in questions:
+            rel = set(q.get("relevant_doc_ids", []))
+            if mode.startswith("Hybrid"):
+                cands = retriever.retrieve(q["q"], k=settings.retrieve_k)
+                cands = rerank(q["q"], cands, reranker=reranker, settings=settings)
+            else:
+                kg_hits, _ = graph.retrieve(q["q"], k=settings.rerank_top_n)
+                cands = [h for h in kg_hits if h.chunk.source != "knowledge_graph"]
+                if len(cands) < 5:
+                    vec = rerank(
+                        q["q"],
+                        retriever.retrieve(q["q"], k=settings.retrieve_k),
+                        reranker=reranker,
+                        settings=settings,
+                    )
+                    seen = {c.chunk.id for c in cands}
+                    cands.extend(v for v in vec if v.chunk.id not in seen)
+            ids = _retrieved_sources(cands)
+            r3 += M.recall_at_k(ids, rel, 3)
+            r5 += M.recall_at_k(ids, rel, 5)
+            mrr += M.mrr(ids, rel)
+            cp5 += M.context_precision(ids, rel, 5)
+        n = len(questions)
+        rows.append(RetrievalRow(mode, r3 / n, r5 / n, mrr / n, cp5 / n))
+    return rows
+
+
+def run_all_json(settings: Settings) -> dict:
+    """Run all evaluation suites and return structured JSON + markdown."""
+    retr = run_retrieval_ablation(settings)
+    mh = run_graph_vs_hybrid_ablation(settings)
+    aq = run_answer_quality(settings)
+    g = run_guardrails()
+    md = render_markdown(settings)
+    return {
+        "backends": {
+            "embedding": settings.embedding_backend,
+            "rerank": settings.rerank_backend,
+            "llm": settings.llm_backend,
+            "vector_store": settings.vector_store,
+        },
+        "retrieval_ablation": [asdict(r) for r in retr],
+        "graph_vs_hybrid": [asdict(r) for r in mh],
+        "answer_quality": aq,
+        "guardrails": g,
+        "markdown": md,
     }
 
 

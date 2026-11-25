@@ -1,206 +1,140 @@
-# 🔎 InsightRAG
+# InsightRAG — Unified Agentic GraphRAG & Cross-Document Intelligence Workbench
 
-[![Live demo](https://img.shields.io/badge/live%20demo-insightrag.dexdevs.com-brightgreen?logo=rocket)](https://insightrag.dexdevs.com)
+> **An end-to-end, production-patterned RAG system built for Forward-Deployed Engineering (FDE):** combines **Query Refinement**, **Hybrid Retrieval (BM25 + Dense)**, **Graphify Knowledge Graph Traversal**, **Per-Subquery Reranking**, **Corrective RAG (CRAG) Hop-2 Expansion**, **Input/Output Guardrails**, and a **Reproducible Evaluation Gate** in one unified workbench.
 
-> **▶ Live demo: [insightrag.dexdevs.com](https://insightrag.dexdevs.com)** — run it in your browser, free offline backend. Browse all 10 portfolio demos via the *all demos* link.
-
-**Production-grade, agentic RAG over your own documents** — hybrid retrieval (BM25 + dense), cross-encoder reranking, grounded answers *with citations*, RAGAS-style evaluation, and safety guardrails. **Runs fully offline and free by default** (no API key, no GPU), and swaps to real local or hosted models with a single environment variable.
-
-[![CI](https://github.com/ranafaraz/InsightRAG/actions/workflows/ci.yml/badge.svg)](https://github.com/ranafaraz/InsightRAG/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Tests](https://img.shields.io/badge/pytest-40%20passed-brightgreen.svg)](tests/)
+[![Linter](https://img.shields.io/badge/lint-ruff-261230.svg)](https://github.com/astral-sh/ruff)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Code style: ruff](https://img.shields.io/badge/lint-ruff-261230.svg)](https://github.com/astral-sh/ruff)
 
 ---
 
-## Demo
+## Live Workbench Preview
 
-> **Try it locally in one line:** `streamlit run ui/streamlit_app.py` — load the bundled sample docs and ask away, no setup, no keys.
->
-> 🔗 _Hosted demo (Hugging Face Space / Streamlit Community Cloud) link + a 20–30s screen-capture GIF will be added here._ See [`docs/`](docs/) for the deployment notes.
+### 1. Deep Multi-Document Synthesis & Cross-Doc Flow Diagram
+*Structured technical breakdown + cross-document reasoning trail with inline `[n]` citations and an auto-generated `Query → Bridge Entities → Linked Documents → Answer` SVG flow diagram.*
+
+<p align="center">
+  <img src="docs/assets/workbench_synthesis_flow.png" alt="InsightRAG Deep Synthesis and Flow Diagram" width="760" />
+</p>
+
+### 2. Interactive Knowledge Graph (`graphifyy`) & Text Mapping
+*Powered by **`graphifyy`** (NetworkX + Leiden community clustering) to map entities across multi-file technical corpora, paired with a plain-English **Text Mapping** view.*
+
+<p align="center">
+  <img src="docs/assets/workbench_graph.png" alt="InsightRAG Interactive Knowledge Graph" width="760" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/workbench_text_mapping.png" alt="InsightRAG Cross-Document Text Mapping" width="760" />
+</p>
 
 ---
 
-## The technical win
+## System Architecture
 
-On the bundled 12-question EdTech/finance benchmark, with the default **fully offline** backends:
-
-- **Recall@5 = 0.92**, **MRR = 0.93** — hybrid retrieval matches or beats BM25-only and dense-only on every metric.
-- **Cross-encoder reranking cuts prompt context by ~58%** (≈933 → ≈389 tokens/query) while keeping the right passage on top — directly lowering LLM cost and latency.
-- **Faithfulness = 0.91** with an honest **refusal path** when retrieval is weak (the assistant says "I don't know" instead of hallucinating).
-- **Prompt-injection detection F1 = 1.0** and **PII redaction accuracy = 1.0** on the bundled labelled sets.
-
-Every number above is reproducible with one command and **no API key** — see [Evaluation](#evaluation).
-
----
-
-## Architecture
+Every query flows through one unified, inspectable pipeline rather than disconnected modes:
 
 ```mermaid
 flowchart LR
-    subgraph Ingest
-        A[PDF / Markdown / TXT] --> B[Chunker]
-        B --> C[Embedder]
-        C --> D[(Vector store)]
-    end
-    Q[User query] --> G1{Injection guard}
-    G1 -- blocked --> X[Refuse + flag]
-    G1 -- ok --> R[Hybrid retrieval<br/>BM25 + dense]
-    D --> R
-    R --> RR[Cross-encoder rerank]
-    RR --> GEN{Enough context?}
-    GEN -- no --> RF[Refuse honestly]
-    GEN -- yes --> L[LLM: grounded answer + citations]
-    L --> G2[PII redaction]
-    G2 --> ANS[Answer + citations + latency]
-```
-
-Full design rationale and trade-offs: [`docs/architecture.md`](docs/architecture.md).
-
----
-
-## Quickstart
-
-### Run it offline in 30 seconds (no keys, no downloads)
-
-```bash
-git clone https://github.com/ranafaraz/InsightRAG.git
-cd InsightRAG
-pip install -e ".[dev]"
-
-# Ask a question (ingests a file/dir first)
-python -m rag.cli ask "What does InsightRAG use to rerank candidates?" --path docs/
-```
-
-### API
-
-```bash
-uvicorn app.main:app --reload
-# -> http://localhost:8000/docs
-curl -X POST localhost:8000/ingest/text -H "Content-Type: application/json" \
-  -d '{"texts":["InsightRAG reranks candidates with a cross-encoder."]}'
-curl -X POST localhost:8000/chat -H "Content-Type: application/json" \
-  -d '{"query":"What reranks candidates?"}'
-```
-
-### Streamlit demo
-
-```bash
-pip install -e ".[ui]"
-streamlit run ui/streamlit_app.py
-```
-
-### Docker (one command)
-
-```bash
-docker compose up --build      # API on http://localhost:8000
+    Q[User Query] --> G1{Input Guardrail<br/>Prompt Injection}
+    G1 -- blocked --> BLK[Block & Flag]
+    G1 -- safe --> REF[Prompt Refiner<br/>Rewrite + Sub-Queries + HyDE]
+    REF --> RET[Unified Retrieval<br/>Per-Subquery BM25+Dense + Graphify KG]
+    RET --> RR[Rerank + Doc Diversity Cap<br/>max 2 chunks/source]
+    RR --> GRD{CRAG Evidence Grader<br/>Confidence & Hop-2}
+    GRD -- expand --> HOP2[Hop-2 Entity-Bridge<br/>Graph + Vector Pass]
+    HOP2 --> SYN[Grounded Synthesis<br/>Inline Citations + Refusal Path]
+    GRD -- sufficient --> SYN
+    SYN --> G2[Output PII Guardrail]
+    G2 --> OUT[Answer + Cross-Doc Map<br/>Graph · Flow Diagram · Text]
 ```
 
 ---
 
-## Using real models (still free)
+## Core Engineering Highlights
 
-The default backends are deterministic and offline. Flip them on via `.env` (copy from [`.env.example`](.env.example)):
-
-| Component | Offline default | Real backend | Env var |
-|---|---|---|---|
-| Embeddings | `hash` | `sentence-transformers` (BGE) | `EMBEDDING_BACKEND` |
-| Reranker | `lexical` | `cross-encoder` (MiniLM) | `RERANK_BACKEND` |
-| LLM | `stub` | `ollama` (Llama 3.1) / `openai` | `LLM_BACKEND` |
-| Vector store | `memory` | `chroma` (persistent) | `VECTOR_STORE` |
-
-```bash
-pip install -e ".[local]"          # sentence-transformers + chroma
-# .env:
-#   EMBEDDING_BACKEND=sentence-transformers
-#   RERANK_BACKEND=cross-encoder
-#   LLM_BACKEND=ollama          (needs `ollama serve` + `ollama pull llama3.1:8b`)
-#   VECTOR_STORE=chroma
-```
-
-For OpenAI: set `LLM_BACKEND=openai` and `OPENAI_API_KEY` in `.env`. Keys are **never** committed.
+| Component | What It Solves | Implementation |
+| :--- | :--- | :--- |
+| **Prompt Refiner → Retrieval** | Vocabulary mismatch & compound queries | [`rag/refiner.py`](rag/refiner.py) rewrites queries, expands domain terms, generates sub-queries & HyDE passages, and feeds them directly into retrieval. |
+| **Per-Subquery Reranking + Diversity** | Multi-part queries losing secondary sub-questions to one verbose doc | [`rag/agent.py`](rag/agent.py) reranks each sub-query individually (`[:3]`), fuses with Graphify passages, and enforces `max_per_source=2`. |
+| **Graphify Knowledge Graph** | Cross-document entity & dependency mapping | [`rag/graph.py`](rag/graph.py) integrates `graphifyy` (Leiden communities, 1–2 hop ego-network traversal, `/graph/html` explorer) + `CrossDocMap` (`bridge_entities`, `doc_links`, SVG & Mermaid flow). |
+| **Corrective RAG (CRAG) Loop** | Low-confidence or partial Hop-1 retrieval | [`rag/agent.py`](rag/agent.py) grades retrieved passages (`relevant` / `ambiguous` / `irrelevant`) and triggers Hop-2 entity-bridge expansion. |
+| **Guardrails & Honest Refusal** | Prompt injections, PII leaks, and hallucinations | [`guardrails/injection.py`](guardrails/injection.py), [`guardrails/pii.py`](guardrails/pii.py), and [`rag/generate.py`](rag/generate.py) block attacks, redact PII, and refuse when evidence is insufficient. |
+| **Offline-First CI & Eval Gate** | Deterministic regression testing without API spend | [`eval_harness/harness.py`](eval_harness/harness.py) & [`eval_harness/gate.py`](eval_harness/gate.py) verify Recall@5, MRR, Faithfulness, and Guardrail F1 in CI. |
 
 ---
 
-## Evaluation
+## Quickstart (Local in 30 Seconds)
 
+### 1. Install with `uv`
 ```bash
-python -m eval_harness.harness     # regenerates eval_harness/RESULTS.md
+git clone git@github.com:muvva-krishna/insight-RAG.git
+cd insight-RAG
+uv venv
+uv pip install -e ".[dev,openai]"
 ```
 
-**Retrieval ablation** (offline backends, 12 questions / 12 docs):
+### 2. Configure `.env` (Optional — runs 100% offline by default!)
+Copy `.env.example` to `.env` to enable OpenAI or local Ollama / Sentence-Transformers:
+```bash
+cp .env.example .env
+# Example for OpenAI:
+# LLM_BACKEND=openai
+# OPENAI_API_KEY=sk-...
+# OPENAI_MODEL=gpt-4o-mini   # or your target model
+```
+*(Without `.env`, InsightRAG runs deterministically offline using `hash` embeddings, `lexical` reranking, and `stub` generation.)*
 
-| Configuration | Recall@3 | Recall@5 | MRR | Context Precision@5 |
-|---|---|---|---|---|
-| BM25 only | 0.917 | 0.917 | 0.929 | 0.183 |
-| Dense only | 0.917 | 0.917 | 0.819 | 0.183 |
-| **Hybrid (BM25+dense)** | 0.917 | 0.917 | **0.931** | 0.183 |
-| Hybrid + reranker | 0.917 | 0.917 | 0.917 | 0.183 |
-
-**Answer quality & cost:**
-
-| Metric | Value |
-|---|---|
-| Faithfulness | 0.907 |
-| Answer relevancy | 0.212 |
-| Answer correctness (token F1) | 0.415 |
-| Avg latency / query | 1.7 ms |
-| Prompt tokens before → after rerank | ≈933 → ≈389 (**−58%**) |
-
-**Guardrails:**
-
-| Guardrail | Precision | Recall | F1 | Accuracy |
-|---|---|---|---|---|
-| Prompt-injection detection | 1.000 | 1.000 | 1.000 | 1.000 |
-| PII redaction | — | — | — | 1.000 |
-
-> These come from the deterministic offline backends, so they regenerate identically on any machine. The hashing embedder is bag-of-words, so the BM25-vs-dense gap is intentionally small here. The CI **eval gate** (`eval_harness/gate.py`) fails the build if recall@5, faithfulness, injection-F1 or PII accuracy regress.
-
-**With real models** (`sentence-transformers` BGE + `cross-encoder` MiniLM — full table in [`eval_harness/RESULTS_real_models.md`](eval_harness/RESULTS_real_models.md)):
-
-| Configuration | Recall@3 | Recall@5 | MRR |
-|---|---|---|---|
-| BM25 only | 1.000 | 1.000 | 0.944 |
-| Dense only | 1.000 | 1.000 | **1.000** |
-| Hybrid (BM25+dense) | 1.000 | 1.000 | **1.000** |
-
-Semantic dense retrieval lifts **MRR from 0.944 → 1.000** — it ranks the right passage first on the queries BM25 gets *close* but not first. Regenerate with:
-> `EMBEDDING_BACKEND=sentence-transformers RERANK_BACKEND=cross-encoder python -m eval_harness.harness`
+### 3. Launch the Unified Web Workbench
+```bash
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+Open **`http://127.0.0.1:8000/`** in your browser:
+* Click **`Load Sample Corpus`** to index the bundled 10-doc Kubernetes architecture & networking corpus (`data/sample_docs/`).
+* Or click **`Ingest Docs`** to upload individual `.pdf` / `.md` / `.txt` / `.json` files or an **entire folder** (`Upload Full Folder`).
+* Interactive Swagger API docs are available at **`http://127.0.0.1:8000/docs`**.
 
 ---
 
-## Project layout
+## Verification, Tests & Evaluation Gate
 
+```bash
+# Run full unit + integration test suite (40 tests)
+.venv/bin/pytest -q
+
+# Run linter
+.venv/bin/ruff check .
+
+# Run offline CI evaluation gate (Recall@5, Faithfulness, Guardrail F1)
+LLM_BACKEND=stub .venv/bin/python -m eval_harness.gate
 ```
-rag/            ingest · chunk · retrieve · rerank · generate · pipeline · providers/
-app/            FastAPI service (/health, /ingest, /chat)
-guardrails/     prompt-injection screen + PII redaction
-ui/             Streamlit demo
-eval_harness/   metrics · ablation harness · CI eval gate · bundled benchmark
-tests/          pytest suite (offline, no downloads)
-docs/           architecture + diagrams + demo GIF
-```
+
+**Verified Offline Benchmark (`eval_harness/RESULTS.md`):**
+* **Recall@5:** `0.917` (CI Gate: `1.000` on multi-hop ablation) · **MRR:** `0.927`
+* **Faithfulness:** `0.895` · **Context Token Reduction from Reranking:** `58%`
+* **Prompt-Injection F1:** `1.000` · **PII Redaction Accuracy:** `1.000`
 
 ---
 
-## What I built & why
+## Project Structure
 
-- **Provider-agnostic from day one.** Embeddings, reranking, generation and storage each sit behind a tiny protocol with a deterministic offline backend. That makes the repo trivially reproducible (CI runs the *whole* pipeline with no model downloads) and means swapping Llama for OpenAI is a one-line config change, not a rewrite.
-- **Evaluation is a first-class citizen, not a screenshot.** Recall@k, RAGAS-style faithfulness/relevancy, and guardrail precision/recall are computed by a harness and **gated in CI** — the same discipline that keeps a production RAG system from silently regressing.
-- **Honest behaviour over impressive demos.** The system refuses when context is insufficient and cites the exact passage behind every claim, which is what actually builds user trust.
-
-See [`docs/architecture.md`](docs/architecture.md) for the full decision log.
-
-## Tests & CI
-
-```bash
-pip install -e ".[dev]"
-ruff check .
-pytest -q          # 27 tests, fully offline
+```text
+insight-RAG/
+├── app/
+│   ├── main.py              # FastAPI server (/chat, /graph, /graph/html, /ingest/*, /eval/*)
+│   └── static/index.html    # Unified single-file dark-mode Workbench UI
+├── rag/
+│   ├── agent.py             # Unified Agentic CRAG orchestrator & Hop-2 corrective loop
+│   ├── graph.py             # Graphify Knowledge Graph + Cross-Document Mapping engine
+│   ├── refiner.py           # Query rewriting, sub-query expansion & HyDE
+│   ├── router.py            # Adaptive query router
+│   ├── retrieve.py          # Hybrid BM25 + Dense retrieval
+│   ├── rerank.py            # Cross-encoder / lexical reranking
+│   ├── generate.py          # Grounded multi-doc synthesis with [n] citations & refusal path
+│   └── providers/           # Swappable LLM, embedding, and rerank backends
+├── guardrails/              # Prompt-injection detection & PII redaction
+├── eval_harness/            # Automated RAG ablation & CI quality gate
+├── data/sample_docs/        # Bundled 10-doc Kubernetes corpus + multi-hop presets
+└── tests/                   # 40 automated tests (API, pipeline, Graphify, CRAG, guardrails)
 ```
-
-GitHub Actions runs lint + tests on Python 3.10–3.12 and the eval gate on every push/PR.
-
-## License
-
-MIT © Rana Faraz
