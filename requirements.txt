@@ -11,6 +11,9 @@ pypdf>=4.2
 fastapi>=0.110
 uvicorn>=0.29
 python-multipart>=0.0.9
+graphifyy>=0.9.0
+langgraph>=1.0.0
+langgraph-checkpoint-sqlite>=2.0.0
 
 # --- local ML backends (free, offline) ---
 chromadb>=0.5

@@ -14,7 +14,11 @@ def iter_documents(root: str | Path) -> list[Path]:
     if root.is_file():
         return [root]
     return sorted(
-        p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED_SUFFIXES
+        p
+        for p in root.rglob("*")
+        if p.is_file()
+        and p.suffix.lower() in SUPPORTED_SUFFIXES
+        and p.name.lower() != "manifest.json"
     )
 
 
@@ -22,6 +26,7 @@ def ingest_path(
     path: str | Path,
     store: VectorStore | None = None,
     settings: Settings | None = None,
+    source_override: str | None = None,
 ) -> tuple[VectorStore, int]:
     """Ingest a file or directory into the (optionally provided) store.
 
@@ -31,9 +36,16 @@ def ingest_path(
     store = store or get_store(settings)
 
     all_chunks: list[Chunk] = []
-    for doc in iter_documents(path):
+    docs = iter_documents(path)
+    for doc in docs:
+        override = source_override if (source_override and len(docs) == 1) else None
         all_chunks.extend(
-            load_and_chunk(doc, chunk_size=settings.chunk_size, overlap=settings.chunk_overlap)
+            load_and_chunk(
+                doc,
+                chunk_size=settings.chunk_size,
+                overlap=settings.chunk_overlap,
+                source_override=override,
+            )
         )
     store.add(all_chunks)
     return store, len(all_chunks)

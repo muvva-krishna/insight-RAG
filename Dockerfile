@@ -18,11 +18,13 @@ COPY rag ./rag
 COPY app ./app
 COPY guardrails ./guardrails
 COPY eval_harness ./eval_harness
+COPY data ./data
 
-RUN pip install --upgrade pip && pip install ".[ui]"
+RUN pip install --upgrade pip && pip install ".[openai]"
 
-EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"
+ENV PORT=5687
+EXPOSE 5687
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD sh -c "python -c \"import os,urllib.request,sys; sys.exit(0 if urllib.request.urlopen(f'http://localhost:{os.environ.get(\\\"PORT\\\",\\\"5687\\\")}/health').status==200 else 1)\""
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-5687}"]

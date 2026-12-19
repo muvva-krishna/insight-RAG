@@ -56,6 +56,16 @@ class Settings(BaseSettings):
     crag_max_iterations: int = 2
     sample_docs_path: str = "data/sample_docs"
 
+    # LangGraph & Context Memory knobs
+    memory_backend: Literal["auto", "memory", "sqlite"] = "auto"
+    checkpoint_db_path: str = ".chroma/langgraph_memory.sqlite"
+    memory_window_turns: int = 4
+    memory_top_k_episodes: int = 3
+
+    # Server defaults
+    host: str = "127.0.0.1"
+    port: int = 5687
+
     # Embedding dimensionality for the deterministic "hash" backend
     hash_embedding_dim: int = 256
 

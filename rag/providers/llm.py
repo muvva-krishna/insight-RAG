@@ -11,14 +11,17 @@ All backends share one interface: ``generate(system, user) -> str``.
 from __future__ import annotations
 
 import json
+import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
 from rag.config import Settings, get_settings
 from rag.text_utils import content_token_set as _tokens
 
-_CTX_LINE = re.compile(r"^\s*\[(\d+)\]\s*(?:\(source:[^)]*\))?\s*(.*)$")
+logger = logging.getLogger(__name__)
+
+_CTX_LINE = re.compile(r"^\s*\[(\d+)\]\s*(?:\(source:\s*([^)]*)\))?\s*(.*)$")
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+")
 _QUESTION = re.compile(r"^QUESTION:\s*(.*)$", re.IGNORECASE | re.MULTILINE)
 
@@ -27,6 +30,7 @@ REFUSAL = "I don't have enough information in the provided context to answer tha
 
 class LLM(Protocol):
     def generate(self, system: str, user: str) -> str: ...
+    def stream(self, system: str, user: str) -> Iterator[str]: ...
 
 
 class StubLLM:
@@ -42,25 +46,41 @@ class StubLLM:
         query = qmatch.group(1) if qmatch else user
         qtok = _tokens(query)
 
-        passages: list[tuple[int, str]] = []
+        passages: list[tuple[int, str, str]] = []
         for line in user.splitlines():
             m = _CTX_LINE.match(line)
-            if m and m.group(2).strip():
-                passages.append((int(m.group(1)), m.group(2).strip()))
+            if m and m.group(3).strip():
+                passages.append((int(m.group(1)), (m.group(2) or "").strip(), m.group(3).strip()))
 
         if not passages or not qtok:
             return REFUSAL
 
-        best_sentence, best_marker, best_score = "", 0, -1.0
-        for marker, text in passages:
-            for sent in _SENT_SPLIT.split(text):
-                score = len(qtok & _tokens(sent))
-                if score > best_score and sent.strip():
-                    best_sentence, best_marker, best_score = sent.strip(), marker, score
+        doc_passages = [p for p in passages if p[1] != "knowledge_graph"]
+        kg_passages = [p for p in passages if p[1] == "knowledge_graph"]
+
+        def _pick_best(group: list[tuple[int, str, str]]) -> tuple[str, int, float]:
+            best_sentence, best_marker, best_score = "", 0, -1.0
+            for marker, _src, text in group:
+                for sent in _SENT_SPLIT.split(text):
+                    score = len(qtok & _tokens(sent))
+                    if score > best_score and sent.strip():
+                        best_sentence, best_marker, best_score = sent.strip(), marker, score
+            return best_sentence, best_marker, best_score
+
+        best_sentence, best_marker, best_score = _pick_best(doc_passages)
+        if best_score <= 0 and kg_passages:
+            best_sentence, best_marker, best_score = _pick_best(kg_passages)
 
         if best_score <= 0:
             return REFUSAL
         return f"{best_sentence} [{best_marker}]"
+
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        text = self.generate(system, user)
+        if not text:
+            return
+        parts = re.findall(r"\S+\s*|\n+", text)
+        yield from parts
 
 
 class OllamaLLM:
@@ -71,20 +91,56 @@ class OllamaLLM:
     def generate(self, system: str, user: str) -> str:
         import httpx
 
-        resp = httpx.post(
-            f"{self.base_url}/api/chat",
-            json={
-                "model": self.model,
-                "stream": False,
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-            },
-            timeout=120,
-        )
-        resp.raise_for_status()
-        return resp.json()["message"]["content"].strip()
+        try:
+            resp = httpx.post(
+                f"{self.base_url}/api/chat",
+                json={
+                    "model": self.model,
+                    "stream": False,
+                    "messages": [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": user},
+                    ],
+                },
+                timeout=120,
+            )
+            resp.raise_for_status()
+            return resp.json()["message"]["content"].strip()
+        except Exception as exc:
+            logger.warning("OllamaLLM.generate failed (%s); falling back to StubLLM.", exc)
+            return StubLLM().generate(system, user)
+
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        import httpx
+
+        emitted = False
+        try:
+            with httpx.stream(
+                "POST",
+                f"{self.base_url}/api/chat",
+                json={
+                    "model": self.model,
+                    "stream": True,
+                    "messages": [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": user},
+                    ],
+                },
+                timeout=120,
+            ) as resp:
+                resp.raise_for_status()
+                for line in resp.iter_lines():
+                    if not line:
+                        continue
+                    data = json.loads(line)
+                    delta = data.get("message", {}).get("content", "")
+                    if delta:
+                        emitted = True
+                        yield delta
+        except Exception as exc:
+            logger.warning("OllamaLLM.stream failed (%s); falling back to StubLLM.", exc)
+            if not emitted:
+                yield from StubLLM().stream(system, user)
 
 
 class OpenAILLM:
@@ -95,14 +151,41 @@ class OpenAILLM:
         self._client = OpenAI(api_key=api_key)
 
     def generate(self, system: str, user: str) -> str:
-        resp = self._client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-        )
-        return (resp.choices[0].message.content or "").strip()
+        try:
+            resp = self._client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+            )
+            return (resp.choices[0].message.content or "").strip()
+        except Exception as exc:
+            logger.warning("OpenAILLM.generate failed (%s); falling back to StubLLM.", exc)
+            return StubLLM().generate(system, user)
+
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        emitted = False
+        try:
+            stream = self._client.chat.completions.create(
+                model=self.model,
+                stream=True,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+            )
+            for chunk in stream:
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta.content or ""
+                if delta:
+                    emitted = True
+                    yield delta
+        except Exception as exc:
+            logger.warning("OpenAILLM.stream failed (%s); falling back to StubLLM.", exc)
+            if not emitted:
+                yield from StubLLM().stream(system, user)
 
 
 def get_llm(settings: Settings | None = None) -> LLM:

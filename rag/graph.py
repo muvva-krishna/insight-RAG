@@ -42,7 +42,81 @@ _NAMED_TEAM_OR_ORG = re.compile(
     r"\b(?:Identity-Core|Checkout-Platform|FinInfra-SRE|GlobalRetail-Corp|AegisCloud|SPIFFE|SPIRE)\b"
 )
 _BACKTICK = re.compile(r"`([A-Za-z0-9_.:/-]{3,40})`")
+_MD_LINK = re.compile(r"\[([^\[\]\n]{2,50})\]\(([^)\s]+)\)")
+_BARE_URL = re.compile(r"https?://\S+")
+_CAMEL_ENTITY = re.compile(r"\b[A-Z][a-z0-9]+(?:[A-Z][a-zA-Z0-9]+)+\b")
+_KNOWN_TECH_COMPONENTS = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:etcd|kubelet|kubectl|coredns|systemd|containerd|cri-o|iptables|ipvs|"
+    r"envoy|istio|prometheus|grafana|kafka|postgres|postgresql|redis|nginx|"
+    r"kubernetes|docker|pod|pods|node|nodes|ingress|service|services|deployment|"
+    r"deployments|replicaset|replicasets|networkpolicy|networkpolicies|"
+    r"configmap|daemonset|statefulset|clusterip|nodeport|loadbalancer)(?![A-Za-z0-9_-])",
+    re.I,
+)
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
+
+_CANONICAL_TECH_CASE: dict[str, str] = {
+    "etcd": "etcd",
+    "kubelet": "kubelet",
+    "kubectl": "kubectl",
+    "coredns": "CoreDNS",
+    "systemd": "systemd",
+    "containerd": "containerd",
+    "cri-o": "CRI-O",
+    "iptables": "iptables",
+    "ipvs": "IPVS",
+    "envoy": "Envoy",
+    "istio": "Istio",
+    "prometheus": "Prometheus",
+    "grafana": "Grafana",
+    "kafka": "Kafka",
+    "postgres": "Postgres",
+    "postgresql": "PostgreSQL",
+    "redis": "Redis",
+    "nginx": "NGINX",
+    "kubernetes": "Kubernetes",
+    "docker": "Docker",
+    "pod": "Pod",
+    "pods": "Pod",
+    "node": "Node",
+    "nodes": "Node",
+    "ingress": "Ingress",
+    "service": "Service",
+    "services": "Service",
+    "deployment": "Deployment",
+    "deployments": "Deployment",
+    "replicaset": "ReplicaSet",
+    "replicasets": "ReplicaSet",
+    "networkpolicy": "NetworkPolicy",
+    "networkpolicies": "NetworkPolicy",
+    "configmap": "ConfigMap",
+    "daemonset": "DaemonSet",
+    "statefulset": "StatefulSet",
+    "clusterip": "ClusterIP",
+    "nodeport": "NodePort",
+    "loadbalancer": "LoadBalancer",
+}
+
+_CANONICAL_SINGULAR: dict[str, tuple[str, str]] = {
+    "pods": ("pod", "Pod"),
+    "nodes": ("node", "Node"),
+    "services": ("service", "Service"),
+    "deployments": ("deployment", "Deployment"),
+    "replicasets": ("replicaset", "ReplicaSet"),
+    "replica-sets": ("replicaset", "ReplicaSet"),
+    "networkpolicies": ("networkpolicy", "NetworkPolicy"),
+    "network-policies": ("networkpolicy", "NetworkPolicy"),
+    "ingresses": ("ingress", "Ingress"),
+    "containers": ("container", "Container"),
+    "namespaces": ("namespace", "Namespace"),
+    "clusters": ("cluster", "Cluster"),
+    "configmaps": ("configmap", "ConfigMap"),
+    "secrets": ("secret", "Secret"),
+    "volumes": ("volume", "Volume"),
+    "endpoints": ("endpoint", "Endpoint"),
+    "daemonsets": ("daemonset", "DaemonSet"),
+    "statefulsets": ("statefulset", "StatefulSet"),
+}
 
 _RELATION_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(?:depends on|calls|queries|reads from|writes to|stores .* in|falls back to|routes to|uses)\b", re.I), "DEPENDS_ON"),
@@ -65,12 +139,18 @@ _STOP_KEBAB = {
     "high-level", "low-level", "large-scale", "small-scale", "user-friendly",
     "ai-powered", "antitrust-suit", "search-engine", "opt-out", "opt-in",
     "right-hand", "left-hand", "on-device", "cross-platform", "pay-per-click",
+    "re-added", "co-located", "use-case", "key-value", "command-line",
+    "cluster-wide", "cluster-level", "high-availability", "highly-available",
+    "read-only", "non-existent", "human-readable", "load-balancing",
+    "working-with-objects", "services-networking", "access-authn-authz",
+    "extend-kubernetes", "concepts", "docs",
 }
 
 _NOISE_KEBAB_PREFIXES = (
     "third-", "first-", "second-", "pre-", "non-", "short-", "long-",
     "real-", "open-", "ad-", "full-", "part-", "high-", "low-",
     "well-", "self-", "so-", "all-", "one-", "two-", "three-", "four-", "five-",
+    "re-", "co-",
 )
 _NOISE_KEBAB_SUFFIXES = (
     "-party", "-action", "-installed", "-term", "-source", "-free", "-time",
@@ -99,7 +179,7 @@ _KNOWN_ENTITIES = re.compile(
     r"Gemini|Chrome|Safari|Firefox|LinkedIn|Flexport|Trump|Bloomberg|Reuters"
     r")\b"
 )
-_ACRONYM_ENTITY = re.compile(r"\b[A-Z]{3,8}\b")
+_ACRONYM_ENTITY = re.compile(r"(?<![A-Za-z0-9_-])[A-Z]{3,8}(?![A-Za-z0-9_-])")
 _MULTI_WORD_PROPER = re.compile(
     r"\b[A-Z][a-zA-Z0-9'’.-]+(?:-[A-Z][a-zA-Z0-9'’.-]+)*"
     r"(?:\s+(?:of|the|and|for|v\.|vs\.|[A-Z][a-zA-Z0-9'’.-]+(?:-[A-Z][a-zA-Z0-9'’.-]+)*)){1,3}\b"
@@ -111,6 +191,10 @@ _STOP_ACRONYMS = {
     "CEO", "CFO", "CTO", "COO", "USA", "USD", "EUR", "FAQ", "FYI", "DIY",
     "TBD", "ETA", "TBA", "YOU", "OUR", "HIS", "HER", "WHO", "WHY", "HOW",
     "CAN", "HAS", "HAD", "OUT", "OFF", "ONE", "TWO", "TEN", "BIG", "TOP",
+    "NAME", "AGE", "READY", "STATUS", "RESTARTS", "PORTS", "TYPE", "SELECTOR",
+    "DESIRED", "CURRENT", "AVAILABLE", "NAMESPACE", "NODE", "NOMINATED",
+    "READINESS", "GATES", "ENDPOINTS", "DATA", "COMPLETIONS", "DURATION",
+    "CONTAINERS", "IMAGES",
 }
 
 _LEADING_STARTERS = {
@@ -121,6 +205,9 @@ _LEADING_STARTERS = {
     "you", "his", "her", "their", "our", "there", "here", "what", "which",
     "who", "where", "why", "how", "source", "author", "published", "category",
     "url", "hiya", "welcome", "week", "early", "late",
+    "each", "every", "any", "both", "either", "neither", "such", "other",
+    "another", "per", "via", "within", "without", "across", "between",
+    "through", "into", "onto", "upon", "about", "over", "under",
 }
 
 _STOP_PROPER_SINGLE = {
@@ -131,6 +218,10 @@ _STOP_PROPER_SINGLE = {
     "district", "company", "news", "today", "yesterday", "tomorrow", "first",
     "second", "third", "last", "next", "search", "publisher", "publishers",
     "technology", "business", "market", "industry", "report", "update",
+    "manage", "manages", "run", "runs", "ensure", "ensures", "maintain",
+    "maintains", "provide", "provides", "define", "defines", "allow",
+    "allows", "use", "uses", "create", "creates", "check", "checks",
+    "note", "see", "example", "overview",
 }
 
 _ORG_LABELS = {
@@ -177,7 +268,10 @@ def humanize_source_title(source: str) -> str:
 
 
 def _norm_id(label: str) -> str:
-    return re.sub(r"[^a-z0-9_-]+", "-", label.strip().lower()).strip("-")
+    nid = re.sub(r"[^a-z0-9_-]+", "-", label.strip().lower()).strip("-")
+    if nid in _CANONICAL_SINGULAR:
+        return _CANONICAL_SINGULAR[nid][0]
+    return nid
 
 
 def _classify_entity(label: str) -> str:
@@ -254,11 +348,17 @@ class KnowledgeGraph:
         nid = _norm_id(label)
         if not nid:
             return ""
-        etype = entity_type or _classify_entity(label)
+        raw_nid = re.sub(r"[^a-z0-9_-]+", "-", label.strip().lower()).strip("-")
+        canonical_label = label.strip()
+        if raw_nid in _CANONICAL_SINGULAR:
+            nid, canonical_label = _CANONICAL_SINGULAR[raw_nid]
+        elif canonical_label.lower() in _CANONICAL_TECH_CASE:
+            canonical_label = _CANONICAL_TECH_CASE[canonical_label.lower()]
+        etype = entity_type or _classify_entity(canonical_label)
         if nid not in self.nodes:
             self.nodes[nid] = GraphNode(
                 id=nid,
-                label=label.strip(),
+                label=canonical_label,
                 entity_type=etype,
                 description=description.strip(),
                 source_chunks=[chunk.id] if chunk else [],
@@ -305,16 +405,42 @@ class KnowledgeGraph:
         )
 
     def _extract_entities_from_text(self, text: str) -> list[str]:
-        found: list[str] = []
+        positioned: list[tuple[int, str]] = []
         seen: set[str] = set()
 
-        def _add(val: str) -> None:
+        def _add(val: str, pos: int = 10**6) -> None:
             v = re.sub(r"[’']s$", "", val.strip().strip("`.,:;()[]\"'“”‘’"))
+            if not v or "/" in v or v.lower().startswith("http"):
+                return
+            if v.lower() in _CANONICAL_TECH_CASE:
+                v = _CANONICAL_TECH_CASE[v.lower()]
             nid = _norm_id(v)
             if not nid or len(nid) < 3 or nid in _STOP_KEBAB or nid in seen:
                 return
+            if nid in _CANONICAL_SINGULAR:
+                nid, v = _CANONICAL_SINGULAR[nid]
+                if nid in seen:
+                    return
             seen.add(nid)
-            found.append(v)
+            positioned.append((pos, v))
+
+        # 0. Extract explicit Markdown link anchors first, then strip link URLs
+        for m in _MD_LINK.finditer(text):
+            anchor = m.group(1).strip().strip("`")
+            if not anchor or len(anchor) > 40:
+                continue
+            low_a = anchor.lower()
+            if (
+                low_a in _CANONICAL_TECH_CASE
+                or _KEBAB_ID.fullmatch(anchor)
+                and not _is_noise_kebab(anchor)
+                or _CAMEL_ENTITY.fullmatch(anchor)
+                or _ACRONYM_ENTITY.fullmatch(anchor)
+                and anchor not in _STOP_ACRONYMS
+            ):
+                _add(anchor, m.start())
+
+        clean_text = _BARE_URL.sub(" ", _MD_LINK.sub(r"\1", text))
 
         # 1. Technical / SRE deterministic patterns
         for pat in (
@@ -326,33 +452,40 @@ class KnowledgeGraph:
             _NAMED_TEAM_OR_ORG,
             _HANDLE,
         ):
-            for m in pat.finditer(text):
-                _add(m.group(0))
+            for m in pat.finditer(clean_text):
+                _add(m.group(0), m.start())
 
-        for m in _KEBAB_ID.finditer(text):
+        for m in _KEBAB_ID.finditer(clean_text):
             tok = m.group(0)
             if not _is_noise_kebab(tok):
-                _add(tok)
+                _add(tok, m.start())
 
-        for m in _BACKTICK.finditer(text):
+        for m in _KNOWN_TECH_COMPONENTS.finditer(clean_text):
+            _add(m.group(0), m.start())
+
+        for m in _CAMEL_ENTITY.finditer(clean_text):
+            _add(m.group(0), m.start())
+
+        for m in _BACKTICK.finditer(clean_text):
             tok = m.group(1)
             if "=" in tok:
                 tok = tok.split("=", 1)[0]
             if re.match(r"^[A-Za-z0-9_.-]+$", tok) and any(c.isalpha() for c in tok):
-                _add(tok)
+                if tok.upper() not in _STOP_ACRONYMS and not _is_noise_kebab(tok):
+                    _add(tok, m.start())
 
         # 2. Known real-world Named Entities (organizations, people, products, publications, laws)
-        for m in _KNOWN_ENTITIES.finditer(text):
-            _add(m.group(0))
+        for m in _KNOWN_ENTITIES.finditer(clean_text):
+            _add(m.group(0), m.start())
 
         # 3. Capitalized acronyms (DOJ, FTX, SEC, FTC, SBF, SGE, etc.)
-        for m in _ACRONYM_ENTITY.finditer(text):
+        for m in _ACRONYM_ENTITY.finditer(clean_text):
             acr = m.group(0)
             if acr not in _STOP_ACRONYMS:
-                _add(acr)
+                _add(acr, m.start())
 
         # 4. General capitalized multi-word proper nouns
-        for m in _MULTI_WORD_PROPER.finditer(text):
+        for m in _MULTI_WORD_PROPER.finditer(clean_text):
             phrase = re.sub(r"[’']s$", "", m.group(0).strip().strip(".,:;()[]\"'“”‘’"))
             words = phrase.split()
             if phrase.lower() not in _PUB_LABELS:
@@ -366,9 +499,10 @@ class KnowledgeGraph:
             if len(words) == 1 and cleaned.lower() in _STOP_PROPER_SINGLE:
                 continue
             if len(cleaned) >= 3:
-                _add(cleaned)
+                _add(cleaned, m.start())
 
-        return found
+        positioned.sort(key=lambda item: item[0])
+        return [val for _, val in positioned]
 
     def _extract_deterministic(self, chunk: Chunk) -> None:
         sentences = [s.strip() for s in _SENT_SPLIT.split(chunk.text) if s.strip()]
@@ -606,29 +740,164 @@ class KnowledgeGraph:
             community_labels=self._community_labels,
         )
 
+    def _entity_in_query(self, nid: str, label_low: str, q_low: str, q_norm: str) -> bool:
+        # Whole-identifier boundary matching prevents 'api' matching 'kube-apiserver'
+        # or 'age' matching 'manage'.
+        candidates = {label_low, nid}
+        for cand in candidates:
+            if not cand:
+                continue
+            escaped = re.escape(cand)
+            pat = rf"(?<![a-z0-9_-]){escaped}(?:s|es)?(?![a-z0-9_-])"
+            if re.search(pat, q_low):
+                return True
+            cand_norm = re.sub(r"[^a-z0-9_-]+", "-", cand).strip("-")
+            if cand_norm:
+                pat_norm = rf"(?<![a-z0-9_-]){re.escape(cand_norm)}(?:s|es)?(?![a-z0-9_-])"
+                if re.search(pat_norm, q_norm):
+                    return True
+        return False
+
     def match_entities(self, query: str, top_k: int | None = None) -> list[tuple[str, float]]:
-        """Find seed entity IDs in the graph matching the query."""
+        """Find seed entity IDs in the graph matching the query with boundary safety."""
         top_k = top_k or self.settings.graph_top_k_entities
         q_low = query.lower()
+        q_norm_dot = re.sub(r"\.", "-", q_low)
         q_tokens = content_token_set(query)
+        q_tokens_canonical = {_CANONICAL_SINGULAR[t][0] if t in _CANONICAL_SINGULAR else t for t in q_tokens}
         scored: list[tuple[str, float]] = []
 
         for nid, node in self.nodes.items():
             score = 0.0
             label_low = node.label.lower()
-            if nid in q_low or label_low in q_low:
-                score = 1.0
+            if self._entity_in_query(nid, label_low, q_low, q_norm_dot):
+                # Prefer specific multi-char/typed identifiers over short generic acronyms
+                is_short_generic = len(nid) <= 3 and node.entity_type == "Concept"
+                score = 0.92 if is_short_generic else 1.0
             else:
-                node_tokens = content_token_set(f"{node.label} {node.description}")
-                if q_tokens and node_tokens:
-                    overlap = len(q_tokens & node_tokens)
+                node_tokens = content_token_set(f"{node.label}")
+                node_tokens_canon = {
+                    _CANONICAL_SINGULAR[t][0] if t in _CANONICAL_SINGULAR else t for t in node_tokens
+                }
+                if q_tokens_canonical and node_tokens_canon:
+                    overlap = len(q_tokens_canonical & node_tokens_canon)
                     if overlap > 0:
                         score = min(0.85, 0.35 + 0.15 * overlap)
             if score > 0:
                 scored.append((nid, score))
 
-        scored.sort(key=lambda x: (-x[1], -self.nodes[x[0]].degree, x[0]))
+        scored.sort(key=lambda x: (-x[1], -len(x[0]), -self.nodes[x[0]].degree, x[0]))
         return scored[:top_k]
+
+    def get_node_details(self, node_id: str, hops: int = 1) -> dict[str, Any]:
+        """Return rich ego-network details for interactive Graph Network browsing."""
+        nid = node_id if node_id in self.nodes else _norm_id(node_id)
+        if nid not in self.nodes:
+            # Case-insensitive label fallback
+            low = node_id.strip().lower()
+            matched = next((k for k, v in self.nodes.items() if v.label.lower() == low), None)
+            if matched is None:
+                raise KeyError(f"Graph node not found: {node_id}")
+            nid = matched
+
+        node = self.nodes[nid]
+        doc_meta = self._collect_doc_meta()
+
+        adj: dict[str, list[tuple[str, GraphEdge, str]]] = defaultdict(list)
+        for edge in self.edges:
+            adj[edge.source].append((edge.target, edge, "outgoing"))
+            adj[edge.target].append((edge.source, edge, "incoming"))
+
+        distances: dict[str, int] = {nid: 0}
+        neighbor_entries: list[dict[str, Any]] = []
+        seen_neighbors: set[str] = set()
+        ego_edges: list[dict[str, Any]] = []
+        seen_edges: set[tuple[str, str, str]] = set()
+        queue: deque[tuple[str, int]] = deque([(nid, 0)])
+
+        while queue:
+            cur, depth = queue.popleft()
+            if depth >= max(1, min(hops, 3)):
+                continue
+            for nxt, edge, direction in adj.get(cur, []):
+                ek = (edge.source, edge.target, edge.relation)
+                if ek not in seen_edges:
+                    seen_edges.add(ek)
+                    ego_edges.append(edge.model_dump())
+                if nxt not in distances:
+                    distances[nxt] = depth + 1
+                    queue.append((nxt, depth + 1))
+                if nxt != nid and nxt not in seen_neighbors and nxt in self.nodes:
+                    seen_neighbors.add(nxt)
+                    nb = self.nodes[nxt]
+                    neighbor_entries.append(
+                        {
+                            "id": nb.id,
+                            "label": nb.label,
+                            "entity_type": nb.entity_type,
+                            "degree": nb.degree,
+                            "hop_distance": depth + 1,
+                            "relation": edge.relation,
+                            "direction": direction,
+                            "confidence": edge.confidence,
+                            "source_doc": edge.source_doc,
+                            "source_title": doc_meta.get(edge.source_doc, {}).get(
+                                "title", humanize_source_title(edge.source_doc)
+                            )
+                            if edge.source_doc
+                            else "",
+                        }
+                    )
+
+        neighbor_entries.sort(key=lambda x: (x["hop_distance"], -x["degree"], x["label"]))
+
+        chunks: list[dict[str, Any]] = []
+        for cid in node.source_chunks[:6]:
+            chunk = self.chunk_map.get(cid)
+            if not chunk:
+                continue
+            meta = chunk.metadata or {}
+            text_clean = re.sub(r"\s+", " ", chunk.text).strip()
+            chunks.append(
+                {
+                    "chunk_id": chunk.id,
+                    "source": chunk.source,
+                    "title": str(meta.get("title") or humanize_source_title(chunk.source)),
+                    "snippet": (text_clean[:280] + "...") if len(text_clean) > 280 else text_clean,
+                }
+            )
+
+        doc_titles = [
+            doc_meta.get(src, {}).get("title", humanize_source_title(src)) for src in node.sources
+        ]
+        suggested_prompts = [
+            f"What role does {node.label} play across the documented architecture?"
+        ]
+        if neighbor_entries:
+            top_nb = neighbor_entries[0]["label"]
+            suggested_prompts.append(
+                f"How does {node.label} interact with {top_nb}?"
+            )
+        if len(node.sources) >= 2:
+            suggested_prompts.append(
+                f"Compare how {node.label} is described across all linked documents."
+            )
+
+        return {
+            "node": {
+                **node.model_dump(),
+                "document_titles": doc_titles,
+            },
+            "neighbors": neighbor_entries[:24],
+            "edges": ego_edges[:60],
+            "chunks": chunks,
+            "bridge_info": {
+                "is_bridge": len(node.sources) >= 2,
+                "doc_count": len(node.sources),
+                "documents": doc_titles,
+            },
+            "suggested_prompts": suggested_prompts,
+        }
 
     def retrieve(
         self,
@@ -668,7 +937,10 @@ class KnowledgeGraph:
             if depth >= hops:
                 continue
             decay = 1.0 if depth == 0 else 0.75
-            for nxt, edge in adj.get(cur, []):
+            neighbors = adj.get(cur, [])
+            if depth >= 1 and len(neighbors) > 14:
+                neighbors = sorted(neighbors, key=lambda pair: (-pair[1].weight, pair[0]))[:14]
+            for nxt, edge in neighbors:
                 ek = (edge.source, edge.target, edge.relation)
                 if ek not in seen_edge_keys:
                     seen_edge_keys.add(ek)
@@ -701,10 +973,16 @@ class KnowledgeGraph:
         ]
         if chain_lines and seeds:
             seed_labels = ", ".join(self.nodes[s].label for s, _ in seeds if s in self.nodes)
-            graph_text = (
-                f"Knowledge Graph {hops}-hop neighborhood for [{seed_labels}]: "
-                + "; ".join(chain_lines)
-            )[:900]
+            prefix = f"Knowledge Graph {hops}-hop neighborhood for [{seed_labels}]: "
+            chosen: list[str] = []
+            cur_len = len(prefix)
+            for line in chain_lines:
+                add_len = len(line) + (2 if chosen else 0)
+                if cur_len + add_len > 880:
+                    break
+                chosen.append(line)
+                cur_len += add_len
+            graph_text = prefix + "; ".join(chosen) + "."
             top_seed_score = max((sc for _, sc in seeds), default=0.5)
             graph_summary_score = round(min(0.82, max(0.35, float(top_seed_score) * 0.80)), 4)
             results.append(

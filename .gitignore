@@ -18,6 +18,7 @@ env/
 chroma_db/
 data/_index/
 *.sqlite3
+*.sqlite*
 .cache/
 models/
 

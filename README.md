@@ -88,12 +88,12 @@ cp .env.example .env
 
 ### 3. Launch the Unified Web Workbench
 ```bash
-.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 5687
 ```
-Open **`http://127.0.0.1:8000/`** in your browser:
+Open **`http://127.0.0.1:5687/`** in your browser:
 * Click **`Load Sample Corpus`** to index the bundled 10-doc Kubernetes architecture & networking corpus (`data/sample_docs/`).
 * Or click **`Ingest Docs`** to upload individual `.pdf` / `.md` / `.txt` / `.json` files or an **entire folder** (`Upload Full Folder`).
-* Interactive Swagger API docs are available at **`http://127.0.0.1:8000/docs`**.
+* Interactive Swagger API docs are available at **`http://127.0.0.1:5687/docs`**.
 
 ---
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from rag.config import Settings, get_settings
 from rag.providers.llm import LLM, REFUSAL, get_llm
@@ -66,6 +67,8 @@ def generate_answer(
     contexts: list[Scored],
     llm: LLM | None = None,
     settings: Settings | None = None,
+    conversation_context: str = "",
+    token_callback: Callable[[str], None] | None = None,
 ) -> Answer:
     settings = settings or get_settings()
 
@@ -75,8 +78,19 @@ def generate_answer(
         return Answer(query=query, text=REFUSAL, contexts=contexts, refused=True)
 
     llm = llm or get_llm(settings)
+    system = SYSTEM_PROMPT
+    if conversation_context.strip():
+        system = f"{SYSTEM_PROMPT}\n\n{conversation_context.strip()}"
     prompt = build_prompt(query, contexts, settings.max_context_chars)
-    text = llm.generate(SYSTEM_PROMPT, prompt).strip()
+    if token_callback is not None and hasattr(llm, "stream"):
+        parts: list[str] = []
+        for delta in llm.stream(system, prompt):
+            if delta:
+                parts.append(delta)
+                token_callback(delta)
+        text = "".join(parts).strip()
+    else:
+        text = llm.generate(system, prompt).strip()
 
     refused = text.strip().lower().startswith(REFUSAL[:20].lower())
     citations = [] if refused else _citations_for(text, contexts)

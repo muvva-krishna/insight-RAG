@@ -124,6 +124,37 @@ class CrossDocMap(BaseModel):
     mermaid: str = ""
 
 
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+    timestamp: float = 0.0
+    citations: list[Citation] = Field(default_factory=list)
+    standalone_query: str = ""
+    checkpoint_id: str = ""
+
+
+class MemoryEpisode(BaseModel):
+    id: str
+    thread_id: str
+    user_query: str
+    standalone_query: str
+    answer_summary: str
+    entities: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    timestamp: float = 0.0
+    score: float = 0.0
+
+
+class CheckpointInfo(BaseModel):
+    checkpoint_id: str
+    parent_checkpoint_id: str | None = None
+    step: int = 0
+    node: str = ""
+    next_nodes: list[str] = Field(default_factory=list)
+    created_at: str = ""
+    writes_summary: dict[str, Any] = Field(default_factory=dict)
+
+
 class Answer(BaseModel):
     query: str
     text: str
@@ -141,3 +172,9 @@ class Answer(BaseModel):
     graph_subgraph: dict[str, Any] = Field(default_factory=dict)
     cross_doc_map: CrossDocMap = Field(default_factory=CrossDocMap)
     documents_summary: list[dict[str, Any]] = Field(default_factory=list)
+    thread_id: str = ""
+    checkpoint_id: str = ""
+    standalone_query: str = ""
+    memory_recalled: list[MemoryEpisode] = Field(default_factory=list)
+    active_entities: list[str] = Field(default_factory=list)
+    checkpoint_count: int = 0

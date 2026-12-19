@@ -6,6 +6,7 @@ sentences together far better than a naive fixed-width split.
 """
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from pathlib import Path
@@ -20,7 +21,7 @@ _MD_SOURCE = re.compile(r"^\s*[-*]\s*\*\*Source:\*\*\s*(.+?)\s*$", re.MULTILINE 
 _MD_PUBLISHED = re.compile(r"^\s*[-*]\s*\*\*Published:\*\*\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 _MD_URL = re.compile(r"^\s*[-*]\s*\*\*URL:\*\*\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 
-SUPPORTED_SUFFIXES = {".pdf", ".md", ".markdown", ".txt"}
+SUPPORTED_SUFFIXES = {".pdf", ".md", ".markdown", ".txt", ".json"}
 
 
 def extract_markdown_metadata(text: str) -> dict[str, str]:
@@ -37,6 +38,33 @@ def extract_markdown_metadata(text: str) -> dict[str, str]:
     return meta
 
 
+def _format_json_text(raw: str) -> str:
+    try:
+        obj = json.loads(raw)
+    except Exception:
+        return raw
+    if isinstance(obj, list):
+        sections: list[str] = []
+        for idx, item in enumerate(obj):
+            if isinstance(item, dict):
+                title = item.get("title") or item.get("name") or item.get("id") or f"Item {idx + 1}"
+                body = item.get("text") or item.get("content") or item.get("description")
+                if body is not None:
+                    sections.append(f"# {title}\n\n{body}")
+                else:
+                    sections.append(json.dumps(item, indent=2, ensure_ascii=False))
+            else:
+                sections.append(str(item))
+        return "\n\n".join(sections)
+    if isinstance(obj, dict):
+        title = obj.get("title") or obj.get("name") or obj.get("id")
+        body = obj.get("text") or obj.get("content") or obj.get("description")
+        if body is not None:
+            return f"# {title}\n\n{body}" if title else str(body)
+        return json.dumps(obj, indent=2, ensure_ascii=False)
+    return str(obj)
+
+
 def load_text(path: str | Path) -> str:
     path = Path(path)
     suffix = path.suffix.lower()
@@ -45,6 +73,8 @@ def load_text(path: str | Path) -> str:
 
         reader = PdfReader(str(path))
         return "\n\n".join((page.extract_text() or "") for page in reader.pages)
+    if suffix == ".json":
+        return _format_json_text(path.read_text(encoding="utf-8", errors="ignore"))
     if suffix in {".md", ".markdown", ".txt"}:
         return path.read_text(encoding="utf-8", errors="ignore")
     raise ValueError(f"Unsupported file type: {suffix}")
@@ -107,7 +137,15 @@ def chunk_text(
 
 
 def load_and_chunk(
-    path: str | Path, chunk_size: int = 800, overlap: int = 120
+    path: str | Path,
+    chunk_size: int = 800,
+    overlap: int = 120,
+    source_override: str | None = None,
 ) -> list[Chunk]:
     text = load_text(path)
-    return chunk_text(text, source=str(path), chunk_size=chunk_size, overlap=overlap)
+    return chunk_text(
+        text,
+        source=source_override or str(path),
+        chunk_size=chunk_size,
+        overlap=overlap,
+    )

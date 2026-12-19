@@ -27,7 +27,7 @@ python -m eval_harness.gate      # CI quality gate (exit 1 if metrics regress)
 uvicorn app.main:app --reload    # API at /docs
 streamlit run ui/streamlit_app.py
 python -m rag.cli ask "..." --path docs/         # CLI
-docker compose up --build        # API on :8000
+docker compose up --build        # API on :5687
 ```
 
 CI (`.github/workflows/ci.yml`) runs ruff + pytest + the eval gate on Python 3.10–3.12 with `EMBEDDING_BACKEND=hash RERANK_BACKEND=lexical LLM_BACKEND=stub VECTOR_STORE=memory`.

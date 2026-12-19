@@ -221,7 +221,7 @@ def run_all_json(settings: Settings) -> dict:
     mh = run_graph_vs_hybrid_ablation(settings)
     aq = run_answer_quality(settings)
     g = run_guardrails()
-    md = render_markdown(settings)
+    md = render_markdown(settings, retr=retr, aq=aq, g=g)
     return {
         "backends": {
             "embedding": settings.embedding_backend,
@@ -241,10 +241,15 @@ def _fmt(x: float) -> str:
     return f"{x:.3f}"
 
 
-def render_markdown(settings: Settings) -> str:
-    retr = run_retrieval_ablation(settings)
-    aq = run_answer_quality(settings)
-    g = run_guardrails()
+def render_markdown(
+    settings: Settings,
+    retr: list[RetrievalRow] | None = None,
+    aq: dict[str, float] | None = None,
+    g: dict[str, dict] | None = None,
+) -> str:
+    retr = retr if retr is not None else run_retrieval_ablation(settings)
+    aq = aq if aq is not None else run_answer_quality(settings)
+    g = g if g is not None else run_guardrails()
 
     lines: list[str] = []
     lines.append("# InsightRAG — Evaluation Results\n")
